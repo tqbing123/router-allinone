@@ -140,52 +140,12 @@ run_slobys() {
     sh "$rs_path" "$@"
 }
 
-# --------------------- chinadns-ng 兜底（PassWall 硬依赖） ------------------
-# PassWall 元数据把 chinadns-ng 列为硬依赖；部分第三方源（如被封锁的
-# SourceForge 镜像）无法提供该包，会导致整条安装被阻断。缺失时从本仓库
-# parts/ 目录拉取已验证的 aarch64 v3 包，走 apk 正规流程，数据库一致。
-# 该包仅覆盖 aarch64；其他架构明确报错跳过，绝不安装错误架构的包。
-ensure_chinadns_ng() {
-    if apk info -e chinadns-ng >/dev/null 2>&1; then
-        return 0
-    fi
-    case "$SYS_ARCH" in
-        aarch64*) ;;
-        *)
-            warn "chinadns-ng 缺失，且可用包仅含 aarch64（当前架构 ${SYS_ARCH}）。"
-            warn "请先在当前架构的可用源中手动安装 chinadns-ng，再执行 PassWall。"
-            return 1
-            ;;
-    esac
-    log "未检测到 chinadns-ng（PassWall 硬依赖），从仓库获取 v3 包..."
-    ec_apk="$TMP_ROOT/chinadns-ng.apk"
-    ec_b64="$TMP_ROOT/cdn.b64"
-    ec_base="https://raw.githubusercontent.com/tqbing123/router-allinone/main/parts"
-    ec_count=13
-    : > "$ec_b64"
-    ec_i=0
-    while [ "$ec_i" -lt "$ec_count" ]; do
-        ec_name="$(printf '%02d' "$ec_i")"
-        download_github "${ec_base}/${ec_name}.b64" "$TMP_ROOT/part${ec_name}" \
-            || { warn "分片 ${ec_name} 下载失败。"; return 1; }
-        cat "$TMP_ROOT/part${ec_name}" >> "$ec_b64"
-        ec_i=$((ec_i + 1))
-    done
-    base64 -d "$ec_b64" > "$ec_apk" 2>/dev/null \
-        || { warn "分片解码失败。"; return 1; }
-    [ -s "$ec_apk" ] || { warn "解码后 v3 包为空。"; return 1; }
-    apk add --allow-untrusted --force-non-repository "$ec_apk" \
-        || { warn "chinadns-ng 安装失败。"; return 1; }
-    log "chinadns-ng 补装完成。"
-}
-
-# PassWall / PassWall2 安装前先确保硬依赖就位，失败则中止本次安装
+# PassWall / PassWall2：slobys 子脚本自带签名公钥下载与官方源（-X），
+# 含 chinadns-ng 在内的全部依赖由 apk 自动解析，无需本脚本预置任何包。
 run_passwall() {
-    ensure_chinadns_ng || { warn "chinadns-ng 未就绪，已取消 PassWall 安装。"; return 1; }
     run_slobys passwall.sh
 }
 run_passwall2() {
-    ensure_chinadns_ng || { warn "chinadns-ng 未就绪，已取消 PassWall2 安装。"; return 1; }
     run_slobys passwall2.sh
 }
 
@@ -428,9 +388,9 @@ run_noninteractive() {
         --proxy-passwall)  run_passwall ;;
         --proxy-passwall2) run_passwall2 ;;
         --proxy-nikki)     run_slobys nikki.sh ;;
-        --proxy-smartdns) run_slobys smartdns.sh ;;
+        --proxy-smartdns)  run_slobys smartdns.sh ;;
         --proxy-mosdns)    run_slobys mosdns.sh ;;
-        --proxy-daed)      run_slobys daed.sh ;;
+        --proxy-daed)     run_slobys daed.sh ;;
         --check)           run_slobys check-updates.sh ;;
         --style-all)       style_all ;;
         --style-argon)     install_argon ;;
