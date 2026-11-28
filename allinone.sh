@@ -62,7 +62,7 @@ download_file() {
     fi
     if command -v wget >/dev/null 2>&1; then
         wget -qO "$d_out" "$d_url" && return 0
-        wget --no-check-certificate -qO "$d_out" "$d_out" && return 0
+        wget --no-check-certificate -qO "$d_out" "$d_url" && return 0
     fi
     return 1
 }
@@ -152,7 +152,7 @@ ensure_chinadns_ng() {
     case "$SYS_ARCH" in
         aarch64*) ;;
         *)
-            warn "chinadns-ng 缺失，且内嵌包仅含 aarch64（当前架构 ${SYS_ARCH}）。"
+            warn "chinadns-ng 缺失，且可用包仅含 aarch64（当前架构 ${SYS_ARCH}）。"
             warn "请先在当前架构的可用源中手动安装 chinadns-ng，再执行 PassWall。"
             return 1
             ;;
