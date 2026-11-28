@@ -154,6 +154,18 @@ run_all() {
     green "Argon + iStore 全部处理完成"
 }
 
+# 代理插件管理：原样调用 slobys menu.sh（独立子进程，内部跟随 slobys 上游）
+do_open_proxy() {
+    green "正在启动代理插件管理菜单..."
+    pm="$TMP_DIR/menu.sh"
+    if ! download_url "$HTTP_HOST/slobys/menu.sh" "$pm"; then
+        red "代理菜单下载失败，请检查网络"
+        return 1
+    fi
+    sh "$pm"
+    green "已返回主工具箱"
+}
+
 # ============================================================================
 # 主程序
 # ============================================================================
@@ -180,6 +192,8 @@ while true; do
     echo " 2. 仅安装 / 更新 Argon 主题"
     echo " 3. 仅安装 / 更新 iStore 商店"
     echo
+    echo " 4. 代理插件管理（OpenClash / PassWall / Nikki / DNS…）"
+    echo
     echo " Q. 退出本程序"
     echo
     read -p "请选择一个选项: " choice
@@ -188,6 +202,7 @@ while true; do
         1) run_all ;;
         2) do_install_argon ;;
         3) do_install_istore ;;
+        4) do_open_proxy ;;
         q | Q) red "退出"; exit 0 ;;
         *) yellow "无效选项，请重新选择。" ;;
     esac
