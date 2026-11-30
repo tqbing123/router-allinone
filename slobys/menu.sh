@@ -79,6 +79,7 @@ usage() {
   sh menu.sh --smartdns
   sh menu.sh --mosdns
   sh menu.sh --daed
+  sh menu.sh --homeproxy
   sh menu.sh --uninstall-passwall
   sh menu.sh --uninstall-passwall2
   sh menu.sh --uninstall-nikki
@@ -86,6 +87,7 @@ usage() {
   sh menu.sh --uninstall-mosdns
   sh menu.sh --uninstall-daed
   sh menu.sh --uninstall-openclash
+  sh menu.sh --uninstall-homeproxy
 
 说明:
   不带参数时进入交互菜单
@@ -159,6 +161,9 @@ parse_args() {
             --daed)
                 NONINTERACTIVE_ACTION="daed"
                 ;;
+            --homeproxy)
+                NONINTERACTIVE_ACTION="homeproxy"
+                ;;
             --uninstall-passwall)
                 NONINTERACTIVE_ACTION="uninstall-passwall"
                 ;;
@@ -179,6 +184,9 @@ parse_args() {
                 ;;
             --uninstall-openclash)
                 NONINTERACTIVE_ACTION="uninstall-openclash"
+                ;;
+            --uninstall-homeproxy)
+                NONINTERACTIVE_ACTION="uninstall-homeproxy"
                 ;;
             -h|--help)
                 usage
@@ -254,6 +262,54 @@ run_interactive_script() {
     fi
 }
 
+# ---------------- HomeProxy（ImmortalWrt 官方源，基于 sing-box；含简体中文）----
+# slobys 上游无 homeproxy 子脚本，这里内联实现：走官方 apk 临时源，不污染系统源；
+# sing-box 由 homeproxy 依赖自动解析（标准版）。
+HP_ARCH=""
+detect_hp_arch() {
+    if [ -z "$HP_ARCH" ]; then
+        # shellcheck disable=SC1091
+        . /etc/openwrt_release
+        HP_ARCH="${DISTRIB_ARCH:-}"
+        [ -n "$HP_ARCH" ] || die "无法识别系统架构"
+    fi
+}
+
+refresh_hp_luci() {
+    rm -rf /tmp/luci-* /tmp/.luci* /var/run/luci-indexcache 2>/dev/null || true
+    if [ -x /etc/init.d/rpcd ]; then
+        /etc/init.d/rpcd restart >/dev/null 2>&1 || true
+    fi
+}
+
+do_homeproxy_install() {
+    detect_hp_arch
+    hp_luci="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/luci/packages.adb"
+    hp_pkgs="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/packages/packages.adb"
+    log "安装 / 更新 HomeProxy（sing-box 内核，含简体中文）"
+    apk add --upgrade --cache-max-age 0 -X "$hp_luci" -X "$hp_pkgs" \
+        luci-app-homeproxy luci-i18n-homeproxy-zh-cn
+    refresh_hp_luci
+    log "HomeProxy 处理完成。"
+}
+
+do_homeproxy_uninstall() {
+    log "卸载 HomeProxy（保留配置）"
+    apk del luci-app-homeproxy luci-i18n-homeproxy-zh-cn
+    refresh_hp_luci
+    log "HomeProxy 已卸载。"
+}
+
+# 内联动作的菜单容错（与 run_interactive_script 风格一致）
+run_inline() {
+    if ("$@"); then
+        return 0
+    else
+        INLINE_STATUS="$?"
+        printf '%s\n' "[ERROR] 操作失败（退出码 $INLINE_STATUS），可返回菜单重试" >&2
+    fi
+}
+
 show_menu() {
     cat <<'EOF_MENU'
 ================ 代理插件管理菜单 ================
@@ -279,6 +335,7 @@ show_install_menu() {
 9. 安装 / 更新 SmartDNS
 10. 安装 / 更新 MosDNS
 11. 安装 / 更新 daed
+12. 安装 / 更新 HomeProxy（sing-box，含中文）
 0. 返回上一级
 ==========================================
 EOF_INSTALL_MENU
@@ -294,6 +351,7 @@ show_uninstall_menu() {
 5. 卸载 MosDNS
 6. 卸载 OpenClash
 7. 卸载 daed
+8. 卸载 HomeProxy（保留配置）
 0. 返回上一级
 ==========================================
 EOF_UNINSTALL_MENU
@@ -343,7 +401,7 @@ run_action() {
             download_and_run check-updates.sh --passwall2
             ;;
         check-update-nikki)
-            download_and_run check-updates.sh --nikki
+            download_and_run check-updates.sh
             ;;
         check-update-smartdns)
             download_and_run check-updates.sh --smartdns
@@ -398,6 +456,9 @@ run_action() {
         daed)
             download_and_run daed.sh
             ;;
+        homeproxy)
+            do_homeproxy_install
+            ;;
         uninstall-passwall)
             download_and_run uninstall.sh passwall --delete-config
             ;;
@@ -418,6 +479,9 @@ run_action() {
             ;;
         uninstall-openclash)
             download_and_run uninstall.sh openclash --delete-config
+            ;;
+        uninstall-homeproxy)
+            do_homeproxy_uninstall
             ;;
         0)
             log "已退出"
@@ -476,7 +540,7 @@ run_check_update_menu() {
 run_install_menu() {
     while true; do
         show_install_menu
-        printf '请输入选项 [0-11]: ' >/dev/tty
+        printf '请输入选项 [0-12]: ' >/dev/tty
         read_from_tty subchoice
         case "$subchoice" in
             1)
@@ -512,6 +576,9 @@ run_install_menu() {
             11)
                 run_interactive_script daed.sh
                 ;;
+            12)
+                run_inline do_homeproxy_install
+                ;;
             0)
                 return 0
                 ;;
@@ -528,7 +595,7 @@ run_install_menu() {
 run_uninstall_menu() {
     while true; do
         show_uninstall_menu
-        printf '请输入选项 [0-7]: ' >/dev/tty
+        printf '请输入选项 [0-8]: ' >/dev/tty
         read_from_tty subchoice
         case "$subchoice" in
             1)
@@ -551,6 +618,9 @@ run_uninstall_menu() {
                 ;;
             7)
                 run_interactive_script uninstall.sh daed --delete-config
+                ;;
+            8)
+                run_inline do_homeproxy_uninstall
                 ;;
             0)
                 return 0
