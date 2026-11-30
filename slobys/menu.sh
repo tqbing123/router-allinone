@@ -280,7 +280,7 @@ detect_hp_arch() {
         # shellcheck disable=SC1091
         . /etc/openwrt_release
         HP_ARCH="${DISTRIB_ARCH:-}"
-        [ -n "$HP_ARCH" ] || die "无法识别系统架构"
+        [ -n "$HP_ARCH" ] || die "无法识别架构"
     fi
 }
 
@@ -343,7 +343,7 @@ detect_sb_arch() {
         # shellcheck disable=SC1091
         . /etc/openwrt_release
         SB_ARCH="${DISTRIB_ARCH:-}"
-        [ -n "$SB_ARCH" ] || die "无法识别系统架构"
+        [ -n "$SB_ARCH" ] || die "无法识别架构"
     fi
 }
 
@@ -580,7 +580,7 @@ run_action() {
             download_and_run uninstall.sh daed --delete-config
             ;;
         uninstall-openclash)
-            download_and_run uninstall.sh openclash --delete-config
+            download_and_run uninstall.sh --delete-config
             ;;
         uninstall-homeproxy)
             do_homeproxy_uninstall
@@ -610,31 +610,31 @@ run_check_update_menu() {
                 ;;
             2)
                 run_interactive_script check-updates.sh --openclash
-            ;;
+                ;;
             3)
                 run_interactive_script check-updates.sh --passwall
-            ;;
+                ;;
             4)
                 run_interactive_script check-updates.sh --passwall2
-            ;;
+                ;;
             5)
                 run_interactive_script check-updates.sh --nikki
-            ;;
+                ;;
             6)
                 run_interactive_script check-updates.sh --smartdns
-            ;;
+                ;;
             7)
                 run_interactive_script check-updates.sh --mosdns
-            ;;
+                ;;
             8)
                 run_interactive_script check-updates.sh --daed
-            ;;
+                ;;
             0)
                 return 0
-            ;;
+                ;;
             *)
                 printf '%s\n' '[WARN] 无效选项，请重新输入'
-            ;;
+                ;;
         esac
         printf '\n按回车键返回检查插件更新菜单...' >/dev/tty
         read_from_tty _subdummy
@@ -650,49 +650,49 @@ run_install_menu() {
         case "$subchoice" in
             1)
                 run_interactive_script install.sh
-            ;;
+                ;;
             2)
                 run_interactive_script install.sh --plugin-only
-            ;;
+                ;;
             3)
                 run_interactive_script install.sh --core-only
-            ;;
+                ;;
             4)
                 run_interactive_script install.sh --core-only --meta-core --skip-pkg-update
-            ;;
+                ;;
             5)
                 run_interactive_script install.sh --core-only --smart-core --skip-pkg-update
-            ;;
+                ;;
             6)
                 run_interactive_script passwall.sh
-            ;;
+                ;;
             7)
                 run_interactive_script passwall2.sh
-            ;;
+                ;;
             8)
                 run_interactive_script nikki.sh
-            ;;
+                ;;
             9)
                 run_interactive_script smartdns.sh
-            ;;
+                ;;
             10)
                 run_interactive_script mosdns.sh
-            ;;
+                ;;
             11)
                 run_interactive_script daed.sh
-            ;;
+                ;;
             12)
                 run_inline do_homeproxy_install
-            ;;
+                ;;
             13)
                 run_inline do_singbox_install
-            ;;
+                ;;
             0)
                 return 0
-            ;;
+                ;;
             *)
                 printf '%s\n' '[WARN] 无效选项，请重新输入'
-            ;;
+                ;;
         esac
         printf '\n按回车键返回安装插件菜单...' >/dev/tty
         read_from_tty _subdummy
@@ -708,37 +708,37 @@ run_uninstall_menu() {
         case "$subchoice" in
             1)
                 run_interactive_script uninstall.sh passwall --delete-config
-            ;;
+                ;;
             2)
                 run_interactive_script uninstall.sh passwall2 --delete-config
-            ;;
+                ;;
             3)
                 run_interactive_script uninstall.sh nikki --delete-config
-            ;;
+                ;;
             4)
                 run_interactive_script uninstall.sh smartdns --delete-config
-            ;;
+                ;;
             5)
                 run_interactive_script uninstall.sh mosdns --delete-config
-            ;;
+                ;;
             6)
                 run_interactive_script uninstall.sh openclash --delete-config
-            ;;
+                ;;
             7)
                 run_interactive_script uninstall.sh daed --delete-config
-            ;;
+                ;;
             8)
                 run_inline do_homeproxy_uninstall
-            ;;
+                ;;
             9)
                 run_inline do_singbox_uninstall
-            ;;
+                ;;
             0)
                 return 0
-            ;;
+                ;;
             *)
                 printf '%s\n' '[WARN] 无效选项，请重新输入'
-            ;;
+                ;;
         esac
         printf '\n按回车键返回卸载插件菜单...' >/dev/tty
         read_from_tty _subdummy
