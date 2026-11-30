@@ -266,6 +266,7 @@ run_interactive_script() {
 # slobys 上游无 homeproxy 子脚本，这里内联实现：走官方 apk 临时源，不污染系统源；
 # sing-box 由 homeproxy 依赖自动解析（标准版）。
 HP_ARCH=""
+HP_KEY="/etc/apk/keys/immortalwrt-25.12.pem"
 detect_hp_arch() {
     if [ -z "$HP_ARCH" ]; then
         # shellcheck disable=SC1091
@@ -273,6 +274,23 @@ detect_hp_arch() {
         HP_ARCH="${DISTRIB_ARCH:-}"
         [ -n "$HP_ARCH" ] || die "无法识别系统架构"
     fi
+}
+
+# GL.iNet 等第三方固件默认不带 ImmortalWrt 签名公钥，会使官方源报
+# UNTRUSTED signature、索引不可用而整体安装失败。这里幂等导入官方公钥，
+# 内容与 ImmortalWrt 官方 keyring 逐字节一致。
+ensure_hp_key() {
+    if [ -f "$HP_KEY" ]; then
+        return 0
+    fi
+    log "导入 ImmortalWrt 官方签名公钥"
+    cat > "$HP_KEY" <<'EOF_HP_KEY'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHWuRPmchzSKwenEyU7Og06A7Fi5s
+kJ2yc3B/0+CboE4Gd2DLuJGdq2E7qX8fqyb2+EJgwmBUadshKA0hET7EjA==
+-----END PUBLIC KEY-----
+EOF_HP_KEY
+    chmod 644 "$HP_KEY"
 }
 
 refresh_hp_luci() {
@@ -286,7 +304,10 @@ do_homeproxy_install() {
     detect_hp_arch
     hp_luci="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/luci/packages.adb"
     hp_pkgs="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/packages/packages.adb"
+    ensure_hp_key
     log "安装 / 更新 HomeProxy（sing-box 内核，含简体中文）"
+    # 先刷新临时源索引（签名通过后才会进缓存），再安装，避免找不到包
+    apk update -X "$hp_luci" -X "$hp_pkgs"
     apk add --upgrade --cache-max-age 0 -X "$hp_luci" -X "$hp_pkgs" \
         luci-app-homeproxy luci-i18n-homeproxy-zh-cn
     refresh_hp_luci
@@ -430,7 +451,7 @@ run_action() {
             download_and_run install.sh --plugin-only
             ;;
         openclash-core-only)
-            download_and_run install.sh --core-only
+            download_and_run install.sh
             ;;
         openclash-meta-core)
             download_and_run install.sh --core-only --meta-core --skip-pkg-update
