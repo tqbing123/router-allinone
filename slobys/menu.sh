@@ -302,7 +302,7 @@ ensure_hp_key() {
     log "导入 ImmortalWrt 官方签名公钥"
     cat > "$HP_KEY" <<'EOF_HP_KEY'
 -----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHWuRPmchzSKwenEyU7Og06A7Fi5s
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHWuRPmchzSKwenEyR7Og06A7Fi5s
 kJ2yc3B/0+CboE4Gd2DLuJGdq2E7qX8fqyb2+EJgwmBUadshKA0hET7EjA==
 -----END PUBLIC KEY-----
 EOF_HP_KEY
@@ -345,6 +345,96 @@ do_homeproxy_uninstall() {
 SB_VERSION="1.14.6"
 SB_ARCH=""
 SB_GH_PROXY="https://gh-proxy.com"
+SB_MIRRORS="https://gh-proxy.com https://ghfast.top"
+SB_DIRECT_CONNECT_TIMEOUT=10
+SB_DOWNLOAD_MAX_TIME=120
+
+sb_curl_fetch() {
+    sf_url="$1"
+    sf_out="$2"
+    sf_connect="$3"
+    sf_max="$4"
+    if command -v curl >/dev/null 2>&1; then
+        curl -4 -fsSL --connect-timeout "$sf_connect" --max-time "$sf_max" \
+            "$sf_url" -o "$sf_out"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q --timeout="$sf_max" -O "$sf_out" "$sf_url"
+    else
+        return 1
+    fi
+}
+
+get_sb_digest() {
+    gd_meta="$1"
+    gd_asset="$2"
+    awk -v target="$gd_asset" '
+        /"assets"[[:space:]]*:[[:space:]]*\[/ { in_assets=1 }
+        in_assets && /"name"[[:space:]]*:/ {
+            asset_name=$0
+            sub(/.*"name"[[:space:]]*:[[:space:]]*"/, "", asset_name)
+            sub(/".*$/, "", asset_name)
+            if (asset_name == target) found=1
+        }
+        found && /"digest"[[:space:]]*:[[:space:]]*"sha256:/ {
+            asset_digest=$0
+            sub(/.*"digest"[[:space:]]*:[[:space:]]*"sha256:/, "", asset_digest)
+            sub(/".*$/, "", asset_digest)
+            print asset_digest
+            exit
+        }
+    ' "$gd_meta"
+}
+
+download_singbox_apk() {
+    dsa_out="$1"
+    dsa_asset="sing-box_${SB_VERSION}_openwrt_${SB_ARCH}.apk"
+    dsa_direct="https://github.com/SagerNet/sing-box/releases/download/v${SB_VERSION}/${dsa_asset}"
+    dsa_api="https://api.github.com/repos/SagerNet/sing-box/releases/tags/v${SB_VERSION}"
+    dsa_meta="$TMP_ROOT/sing-box-release.json"
+    dsa_expected=""
+
+    log "获取 sing-box 官方校验信息"
+    if sb_curl_fetch "$dsa_api" "$dsa_meta" 10 30; then
+        dsa_expected="$(get_sb_digest "$dsa_meta" "$dsa_asset" || true)"
+        [ -z "$dsa_expected" ] || log "官方 SHA256: $dsa_expected"
+    else
+        warn "无法获取 GitHub API 校验信息，将继续尝试下载并做基础校验"
+    fi
+
+    set -- "$dsa_direct"
+    for dsa_mirror in $SB_MIRRORS; do
+        set -- "$@" "${dsa_mirror}/${dsa_direct}"
+    done
+
+    dsa_index=0
+    for dsa_url in "$@"; do
+        dsa_index=$((dsa_index + 1))
+        rm -f "$dsa_out"
+        if [ "$dsa_index" -eq 1 ]; then
+            log "尝试 GitHub 直连（10 秒快速探测）"
+        else
+            log "尝试镜像: $dsa_url"
+        fi
+
+        if sb_curl_fetch "$dsa_url" "$dsa_out" "$SB_DIRECT_CONNECT_TIMEOUT" "$SB_DOWNLOAD_MAX_TIME" \
+            && [ -s "$dsa_out" ]; then
+            if [ -n "$dsa_expected" ] && command -v sha256sum >/dev/null 2>&1; then
+                dsa_got="$(sha256sum "$dsa_out" | awk '{print $1}')"
+                if [ "$dsa_got" != "$dsa_expected" ]; then
+                    warn "SHA256 不匹配，丢弃该下载文件"
+                    rm -f "$dsa_out"
+                    continue
+                fi
+                log "SHA256 校验通过"
+            else
+                warn "未取得官方 SHA256，仅完成非空校验"
+            fi
+            log "sing-box 安装包下载完成（$(wc -c < "$dsa_out" | awk '{print $1}') 字节）"
+            return 0
+        fi
+    done
+    return 1
+}
 
 detect_sb_arch() {
     if [ -z "$SB_ARCH" ]; then
@@ -361,9 +451,7 @@ do_singbox_install() {
     sb_apk="$TMP_ROOT/sing-box-${SB_VERSION}.apk"
 
     log "下载 sing-box 官方稳定版 ${SB_VERSION}（架构 ${SB_ARCH}）"
-    download_file "$sb_url" "$sb_apk" \
-        || download_file "${SB_GH_PROXY}/${sb_url}" "$sb_apk" \
-        || die "下载 sing-box 失败"
+    download_singbox_apk "$sb_apk" || die "下载 sing-box 失败（直连与镜像均失败）"
     [ -s "$sb_apk" ] || die "下载的 sing-box 安装包为空"
 
     # 官方 apk 签名不在设备密钥库，需 --allow-untrusted；包名同为 sing-box，
@@ -419,7 +507,7 @@ check_homeproxy() {
         /lib\/apk\/db\/installed/ { inst=v }
         /packages\.adb/ { repo=v }
         END { print inst"|"repo }')"
-    hp_inst="${hp_info%%|*}"
+    hp_inst="${hp_inst%%|*}"
     hp_repo="${hp_info##*|}"
     printf '\n[HomeProxy]\n'
     printf '  当前版本: %s\n' "${hp_inst:-not installed}"
@@ -618,7 +706,7 @@ run_action() {
             download_and_run passwall.sh
             ;;
         passwall2)
-            download_and_run passwall2.sh
+            download_and_run passwall2
             ;;
         nikki)
             download_and_run nikki.sh
@@ -795,7 +883,7 @@ run_uninstall_menu() {
                 run_interactive_script uninstall.sh passwall --delete-config
                 ;;
             2)
-                run_interactive_script uninstall.sh passwall2 --delete-config
+                run_interactive_script uninstall.sh passwall2
                 ;;
             3)
                 run_interactive_script uninstall.sh nikki --delete-config
