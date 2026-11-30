@@ -401,7 +401,7 @@ run_action() {
             download_and_run check-updates.sh --passwall2
             ;;
         check-update-nikki)
-            download_and_run check-updates.sh
+            download_and_run check-updates.sh --nikki
             ;;
         check-update-smartdns)
             download_and_run check-updates.sh --smartdns
