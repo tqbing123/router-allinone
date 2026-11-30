@@ -22,6 +22,10 @@ log() {
     printf '%s\n' "==> $*"
 }
 
+warn() {
+    printf '%s\n' "[WARN] $*" >&2
+}
+
 die() {
     printf '%s\n' "[ERROR] $*" >&2
     exit 1
@@ -278,11 +282,13 @@ run_interactive_script() {
     fi
 }
 
-# ---------------- HomeProxy（ImmortalWrt 官方源，基于 sing-box；含简体中文）----
-# slobys 上游无 homeproxy 子脚本，这里内联实现：走官方 apk 临时源，不污染系统源；
-# sing-box 由 homeproxy 依赖自动解析（标准版）。
+# ---------------- HomeProxy（USTC 镜像优先，官方源兜底，基于 sing-box）--------
+# slobys 上游无 homeproxy 子脚本，这里内联实现：走临时 apk 源，不污染系统源；
+# 固定与 HomeProxy 兼容的 sing-box 1.12.25-r1。
 HP_ARCH=""
 HP_KEY="/etc/apk/keys/immortalwrt-25.12.pem"
+HP_BASE_URLS="https://mirrors.ustc.edu.cn/immortalwrt https://downloads.immortalwrt.org"
+HP_SINGBOX_VERSION="1.12.25-r1"
 detect_hp_arch() {
     if [ -z "$HP_ARCH" ]; then
         # shellcheck disable=SC1091
@@ -290,6 +296,12 @@ detect_hp_arch() {
         HP_ARCH="${DISTRIB_ARCH:-}"
         [ -n "$HP_ARCH" ] || die "无法识别系统架构"
     fi
+}
+
+hp_set_feed_vars() {
+    hp_base="$1"
+    hp_luci="$hp_base/releases/packages-25.12/${HP_ARCH}/luci/packages.adb"
+    hp_pkgs="$hp_base/releases/packages-25.12/${HP_ARCH}/packages/packages.adb"
 }
 
 # GL.iNet 等第三方固件默认不带 ImmortalWrt 签名公钥，会使官方源报
@@ -318,15 +330,29 @@ refresh_hp_luci() {
 
 do_homeproxy_install() {
     detect_hp_arch
-    hp_luci="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/luci/packages.adb"
-    hp_pkgs="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/packages/packages.adb"
     ensure_hp_key
-    log "安装 / 更新 HomeProxy（sing-box 内核，含简体中文）"
-    # 先刷新临时源索引（签名通过后才会进缓存），再安装，避免找不到包
-    apk update -X "$hp_luci" -X "$hp_pkgs"
-    apk add --upgrade --cache-max-age 0 -X "$hp_luci" -X "$hp_pkgs" \
-        luci-app-homeproxy luci-i18n-homeproxy-zh-cn
+    log "安装 / 更新 HomeProxy（兼容 sing-box ${HP_SINGBOX_VERSION}，含简体中文）"
+
+    hp_ok=0
+    for hp_base in $HP_BASE_URLS; do
+        hp_set_feed_vars "$hp_base"
+        log "使用 HomeProxy 源: $hp_base"
+        # 先刷新临时源索引（签名通过后才会进缓存），再安装，避免找不到包
+        if apk update -X "$hp_luci" -X "$hp_pkgs" \
+            && apk add --upgrade --cache-max-age 0 -X "$hp_luci" -X "$hp_pkgs" \
+                luci-app-homeproxy luci-i18n-homeproxy-zh-cn \
+                "sing-box=${HP_SINGBOX_VERSION}"; then
+            hp_ok=1
+            break
+        fi
+        warn "该 HomeProxy 源失败，尝试下一来源"
+    done
+
+    [ "$hp_ok" -eq 1 ] || die "所有 HomeProxy 源均失败"
     refresh_hp_luci
+    if /etc/init.d/homeproxy enabled; then
+        /etc/init.d/homeproxy restart
+    fi
     log "HomeProxy 处理完成。"
 }
 
@@ -449,6 +475,9 @@ detect_sb_arch() {
 }
 
 do_singbox_install() {
+    if apk info -e luci-app-homeproxy >/dev/null 2>&1; then
+        die "HomeProxy 已安装；独立 sing-box ${SB_VERSION} 会破坏 HomeProxy，请使用 HomeProxy 菜单管理匹配内核"
+    fi
     detect_sb_arch
     sb_url="https://github.com/SagerNet/sing-box/releases/download/v${SB_VERSION}/sing-box_${SB_VERSION}_openwrt_${SB_ARCH}.apk"
     sb_apk="$TMP_ROOT/sing-box-${SB_VERSION}.apk"
@@ -497,24 +526,34 @@ do_singbox_uninstall() {
 }
 
 # ---------------- 检查更新（HomeProxy / sing-box，真实源 / 联网比对）-----------
-# 仅检测不更新；HomeProxy 比对 ImmortalWrt 官方源，sing-box 比对 GitHub 最新稳定版。
+# 仅检测不更新；HomeProxy 优先比对 USTC 镜像，sing-box 比对 GitHub 最新稳定版。
 check_homeproxy() {
     detect_hp_arch
-    hp_luci="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/luci/packages.adb"
-    hp_pkgs="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/packages/packages.adb"
     ensure_hp_key
-    log "检查 HomeProxy 更新（ImmortalWrt 官方源）"
-    apk update -X "$hp_luci" -X "$hp_pkgs" >/dev/null 2>&1 || true
-    hp_info="$(apk policy -X "$hp_luci" -X "$hp_pkgs" luci-app-homeproxy 2>/dev/null | awk '
-        /^[[:space:]]+[0-9A-Za-z].*:[[:space:]]*$/ { v=$1; sub(/:$/,"",v) }
-        /lib\/apk\/db\/installed/ { inst=v }
-        /packages\.adb/ { repo=v }
-        END { print inst"|"repo }')"
+    hp_info=""
+    hp_used_base=""
+
+    for hp_base in $HP_BASE_URLS; do
+        hp_set_feed_vars "$hp_base"
+        log "检查 HomeProxy 更新: $hp_base"
+        if apk update -X "$hp_luci" -X "$hp_pkgs" >/dev/null 2>&1; then
+            hp_info="$(apk policy -X "$hp_luci" -X "$hp_pkgs" luci-app-homeproxy 2>/dev/null | awk '
+                /^[[:space:]]+[0-9A-Za-z].*:[[:space:]]*$/ { v=$1; sub(/:$/,"",v) }
+                /lib\/apk\/db\/installed/ { inst=v }
+                /packages\.adb/ { repo=v }
+                END { print inst"|"repo }')"
+            hp_used_base="$hp_base"
+            break
+        fi
+    done
+
     hp_inst="${hp_info%%|*}"
     hp_repo="${hp_info##*|}"
     printf '\n[HomeProxy]\n'
+    printf '  使用源: %s\n' "${hp_used_base:-unavailable}"
     printf '  当前版本: %s\n' "${hp_inst:-not installed}"
     printf '  源最新版本: %s\n' "${hp_repo:-unknown}"
+    printf '  兼容内核: sing-box %s\n' "$HP_SINGBOX_VERSION"
     if [ -z "$hp_repo" ]; then
         printf '  状态: 无法获取源版本\n'
     elif [ -z "$hp_inst" ]; then
