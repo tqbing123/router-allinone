@@ -67,6 +67,8 @@ usage() {
   sh menu.sh --check-update-smartdns
   sh menu.sh --check-update-mosdns
   sh menu.sh --check-update-daed
+  sh menu.sh --check-update-homeproxy
+  sh menu.sh --check-update-sing-box
   sh menu.sh --openclash
   sh menu.sh --openclash-check-update
   sh menu.sh --openclash-plugin-only
@@ -129,6 +131,12 @@ parse_args() {
                 ;;
             --check-update-daed)
                 NONINTERACTIVE_ACTION="check-update-daed"
+                ;;
+            --check-update-homeproxy)
+                NONINTERACTIVE_ACTION="check-update-homeproxy"
+                ;;
+            --check-update-sing-box)
+                NONINTERACTIVE_ACTION="check-update-sing-box"
                 ;;
             --openclash-check-update)
                 NONINTERACTIVE_ACTION="openclash-check-update"
@@ -397,6 +405,67 @@ do_singbox_uninstall() {
     log "sing-box 已卸载。"
 }
 
+# ---------------- 检查更新（HomeProxy / sing-box，真实源 / 联网比对）-----------
+# 仅检测不更新；HomeProxy 比对 ImmortalWrt 官方源，sing-box 比对 GitHub 最新稳定版。
+check_homeproxy() {
+    detect_hp_arch
+    hp_luci="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/luci/packages.adb"
+    hp_pkgs="https://downloads.immortalwrt.org/releases/packages-25.12/${HP_ARCH}/packages/packages.adb"
+    ensure_hp_key
+    log "检查 HomeProxy 更新（ImmortalWrt 官方源）"
+    apk update -X "$hp_luci" -X "$hp_pkgs" >/dev/null 2>&1 || true
+    hp_info="$(apk policy -X "$hp_luci" -X "$hp_pkgs" luci-app-homeproxy 2>/dev/null | awk '
+        /^[[:space:]]+[0-9A-Za-z].*:[[:space:]]*$/ { v=$1; sub(/:$/,"",v) }
+        /lib\/apk\/db\/installed/ { inst=v }
+        /packages\.adb/ { repo=v }
+        END { print inst"|"repo }')"
+    hp_inst="${hp_info%%|*}"
+    hp_repo="${hp_info##*|}"
+    printf '\n[HomeProxy]\n'
+    printf '  当前版本: %s\n' "${hp_inst:-not installed}"
+    printf '  源最新版本: %s\n' "${hp_repo:-unknown}"
+    if [ -z "$hp_repo" ]; then
+        printf '  状态: 无法获取源版本\n'
+    elif [ -z "$hp_inst" ]; then
+        printf '  状态: 未安装\n'
+    elif [ "$hp_inst" = "$hp_repo" ]; then
+        printf '  状态: 已是最新\n'
+    else
+        printf '  状态: 有新版本可更新（安装菜单第 12 项）\n'
+    fi
+}
+
+check_singbox() {
+    detect_sb_arch
+    log "检查 sing-box 更新（GitHub 最新稳定版）"
+    sb_inst="$(sing-box version 2>/dev/null | sed -n 's/^sing-box version //p' | head -1 || true)"
+    if [ -z "$sb_inst" ]; then
+        sb_inst="$(apk list --installed sing-box 2>/dev/null | sed -n 's/^sing-box-\([^[:space:]]*\).*/\1/p' | head -1 | sed 's/-r[0-9][0-9]*$//' || true)"
+    fi
+    sb_json="$TMP_ROOT/sb-latest.json"
+    sb_latest=""
+    if download_file "https://api.github.com/repos/SagerNet/sing-box/releases/latest" "$sb_json"; then
+        sb_pre="$(sed -n 's/.*"prerelease":[[:space:]]*\([a-z]*\).*/\1/p' "$sb_json" | head -1)"
+        if [ "$sb_pre" = "false" ]; then
+            sb_latest="$(sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$sb_json" | head -1)"
+        fi
+    fi
+    sb_latest="${sb_latest#v}"
+    printf '\n[sing-box]\n'
+    printf '  当前版本: %s\n' "${sb_inst:-not installed}"
+    printf '  上游最新稳定版: %s\n' "${sb_latest:-unknown}"
+    printf '  脚本目标版本: %s\n' "$SB_VERSION"
+    if [ -z "$sb_latest" ]; then
+        printf '  状态: 无法获取上游版本\n'
+    elif [ -z "$sb_inst" ]; then
+        printf '  状态: 未安装\n'
+    elif [ "$sb_inst" = "$sb_latest" ]; then
+        printf '  状态: 已是最新稳定版\n'
+    else
+        printf '  状态: 与最新稳定版不一致（安装菜单第 13 项将安装 %s）\n' "$SB_VERSION"
+    fi
+}
+
 # 内联动作的菜单容错（与 run_interactive_script 风格一致）
 run_inline() {
     if ("$@"); then
@@ -467,6 +536,8 @@ show_check_update_menu() {
 6. 检查 SmartDNS
 7. 检查 MosDNS
 8. 检查 daed
+9. 检查 HomeProxy
+10. 检查 sing-box
 0. 返回上一级
 ==============================================
 EOF_CHECK_MENU
@@ -510,6 +581,12 @@ run_action() {
             ;;
         check-update-daed)
             download_and_run check-updates.sh --daed
+            ;;
+        check-update-homeproxy)
+            check_homeproxy
+            ;;
+        check-update-sing-box)
+            check_singbox
             ;;
         2|install-plugins)
             run_install_menu
@@ -602,11 +679,13 @@ run_check_update_menu() {
     subchoice=""
     while true; do
         show_check_update_menu
-        printf '请输入选项 [0-8]: ' >/dev/tty
+        printf '请输入选项 [0-10]: ' >/dev/tty
         read_from_tty subchoice
         case "$subchoice" in
             1)
                 run_interactive_script check-updates.sh
+                run_inline check_homeproxy
+                run_inline check_singbox
                 ;;
             2)
                 run_interactive_script check-updates.sh --openclash
@@ -628,6 +707,12 @@ run_check_update_menu() {
                 ;;
             8)
                 run_interactive_script check-updates.sh --daed
+                ;;
+            9)
+                run_inline check_homeproxy
+                ;;
+            10)
+                run_inline check_singbox
                 ;;
             0)
                 return 0
