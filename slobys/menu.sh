@@ -247,7 +247,7 @@ resolve_base_url() {
 download_and_run() {
     SCRIPT_NAME="$1"
     shift || true
-    
+
     # 优先使用本地智能版本
     if [ -f "scripts/$SCRIPT_NAME" ]; then
         log "使用本地智能版本: scripts/$SCRIPT_NAME"
@@ -258,7 +258,7 @@ download_and_run() {
         sh "$SCRIPT_NAME-smart.sh" "$@"
         return
     fi
-    
+
     URL="$(resolve_base_url)/$SCRIPT_NAME"
 
     log "下载脚本: $URL"
@@ -302,7 +302,7 @@ ensure_hp_key() {
     log "导入 ImmortalWrt 官方签名公钥"
     cat > "$HP_KEY" <<'EOF_HP_KEY'
 -----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHWuRPmchzSKwenEyR7Og06A7Fi5s
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHWuRPmchzSKwenEyU7Og06A7Fi5s
 kJ2yc3B/0+CboE4Gd2DLuJGdq2E7qX8fqyb2+EJgwmBUadshKA0hET7EjA==
 -----END PUBLIC KEY-----
 EOF_HP_KEY
@@ -507,7 +507,7 @@ check_homeproxy() {
         /lib\/apk\/db\/installed/ { inst=v }
         /packages\.adb/ { repo=v }
         END { print inst"|"repo }')"
-    hp_inst="${hp_inst%%|*}"
+    hp_inst="${hp_info%%|*}"
     hp_repo="${hp_info##*|}"
     printf '\n[HomeProxy]\n'
     printf '  当前版本: %s\n' "${hp_inst:-not installed}"
@@ -706,7 +706,7 @@ run_action() {
             download_and_run passwall.sh
             ;;
         passwall2)
-            download_and_run passwall2
+            download_and_run passwall2.sh
             ;;
         nikki)
             download_and_run nikki.sh
@@ -825,7 +825,7 @@ run_install_menu() {
                 run_interactive_script install.sh
                 ;;
             2)
-                run_interactive_script install.sh --plugin-only
+                run_interactive_script不变量
                 ;;
             3)
                 run_interactive_script install.sh --core-only
@@ -883,7 +883,7 @@ run_uninstall_menu() {
                 run_interactive_script uninstall.sh passwall --delete-config
                 ;;
             2)
-                run_interactive_script uninstall.sh passwall2
+                run_interactive_script uninstall.sh passwall2 --delete-config
                 ;;
             3)
                 run_interactive_script uninstall.sh nikki --delete-config
