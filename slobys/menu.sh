@@ -280,7 +280,7 @@ detect_hp_arch() {
         # shellcheck disable=SC1091
         . /etc/openwrt_release
         HP_ARCH="${DISTRIB_ARCH:-}"
-        [ -n "$HP_ARCH" ] || die "无法识别架构"
+        [ -n "$HP_ARCH" ] || die "无法识别系统架构"
     fi
 }
 
@@ -343,7 +343,7 @@ detect_sb_arch() {
         # shellcheck disable=SC1091
         . /etc/openwrt_release
         SB_ARCH="${DISTRIB_ARCH:-}"
-        [ -n "$SB_ARCH" ] || die "无法识别架构"
+        [ -n "$SB_ARCH" ] || die "无法识别系统架构"
     fi
 }
 
@@ -580,7 +580,7 @@ run_action() {
             download_and_run uninstall.sh daed --delete-config
             ;;
         uninstall-openclash)
-            download_and_run uninstall.sh --delete-config
+            download_and_run uninstall.sh openclash --delete-config
             ;;
         uninstall-homeproxy)
             do_homeproxy_uninstall
