@@ -348,6 +348,8 @@ SB_GH_PROXY="https://gh-proxy.com"
 SB_MIRRORS="https://gh-proxy.com https://ghfast.top"
 SB_DIRECT_CONNECT_TIMEOUT=10
 SB_DOWNLOAD_MAX_TIME=120
+SB_LOW_SPEED_TIME=10
+SB_LOW_SPEED_LIMIT=10240
 
 sb_curl_fetch() {
     sf_url="$1"
@@ -356,6 +358,7 @@ sb_curl_fetch() {
     sf_max="$4"
     if command -v curl >/dev/null 2>&1; then
         curl -4 -fsSL --connect-timeout "$sf_connect" --max-time "$sf_max" \
+            --speed-time "$SB_LOW_SPEED_TIME" --speed-limit "$SB_LOW_SPEED_LIMIT" \
             "$sf_url" -o "$sf_out"
     elif command -v wget >/dev/null 2>&1; then
         wget -q --timeout="$sf_max" -O "$sf_out" "$sf_url"
@@ -411,7 +414,7 @@ download_singbox_apk() {
         dsa_index=$((dsa_index + 1))
         rm -f "$dsa_out"
         if [ "$dsa_index" -eq 1 ]; then
-            log "尝试 GitHub 直连（10 秒快速探测）"
+            log "尝试 GitHub 直连（10 秒连接/低速探测）"
         else
             log "尝试镜像: $dsa_url"
         fi
