@@ -825,7 +825,7 @@ run_install_menu() {
                 run_interactive_script install.sh
                 ;;
             2)
-                run_interactive_script不变量
+                run_interactive_script install.sh --plugin-only
                 ;;
             3)
                 run_interactive_script install.sh --core-only
