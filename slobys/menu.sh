@@ -80,6 +80,7 @@ usage() {
   sh menu.sh --mosdns
   sh menu.sh --daed
   sh menu.sh --homeproxy
+  sh menu.sh --sing-box
   sh menu.sh --uninstall-passwall
   sh menu.sh --uninstall-passwall2
   sh menu.sh --uninstall-nikki
@@ -88,6 +89,7 @@ usage() {
   sh menu.sh --uninstall-daed
   sh menu.sh --uninstall-openclash
   sh menu.sh --uninstall-homeproxy
+  sh menu.sh --uninstall-sing-box
 
 说明:
   不带参数时进入交互菜单
@@ -164,6 +166,9 @@ parse_args() {
             --homeproxy)
                 NONINTERACTIVE_ACTION="homeproxy"
                 ;;
+            --sing-box)
+                NONINTERACTIVE_ACTION="sing-box"
+                ;;
             --uninstall-passwall)
                 NONINTERACTIVE_ACTION="uninstall-passwall"
                 ;;
@@ -187,6 +192,9 @@ parse_args() {
                 ;;
             --uninstall-homeproxy)
                 NONINTERACTIVE_ACTION="uninstall-homeproxy"
+                ;;
+            --uninstall-sing-box)
+                NONINTERACTIVE_ACTION="uninstall-sing-box"
                 ;;
             -h|--help)
                 usage
@@ -321,6 +329,74 @@ do_homeproxy_uninstall() {
     log "HomeProxy 已卸载。"
 }
 
+# ---------------- sing-box（独立项，官方稳定版；纯命令行 / JSON 配置）--------
+# 与 HomeProxy 完全分开的菜单与服务入口：独立安装/升级官方 OpenWrt apk，
+# 使用自带的 /etc/init.d/sing-box + /etc/sing-box/config.json，不依赖 HomeProxy。
+# 注意：HomeProxy 上游硬依赖 sing-box 包，若两者都装，底层共享同一内核二进制，
+# 但服务入口、配置与本菜单管理相互独立。
+SB_VERSION="1.14.6"
+SB_ARCH=""
+SB_GH_PROXY="https://gh-proxy.com"
+
+detect_sb_arch() {
+    if [ -z "$SB_ARCH" ]; then
+        # shellcheck disable=SC1091
+        . /etc/openwrt_release
+        SB_ARCH="${DISTRIB_ARCH:-}"
+        [ -n "$SB_ARCH" ] || die "无法识别系统架构"
+    fi
+}
+
+do_singbox_install() {
+    detect_sb_arch
+    sb_url="https://github.com/SagerNet/sing-box/releases/download/v${SB_VERSION}/sing-box_${SB_VERSION}_openwrt_${SB_ARCH}.apk"
+    sb_apk="$TMP_ROOT/sing-box-${SB_VERSION}.apk"
+
+    log "下载 sing-box 官方稳定版 ${SB_VERSION}（架构 ${SB_ARCH}）"
+    download_file "$sb_url" "$sb_apk" \
+        || download_file "${SB_GH_PROXY}/${sb_url}" "$sb_apk" \
+        || die "下载 sing-box 失败"
+    [ -s "$sb_apk" ] || die "下载的 sing-box 安装包为空"
+
+    # 官方 apk 签名不在设备密钥库，需 --allow-untrusted；包名同为 sing-box，
+    # 这里直接升级现有内核，不写系统源、不做全局 upgrade。
+    log "安装 / 升级 sing-box（独立服务，不触碰 HomeProxy 配置）"
+    apk add --allow-untrusted "$sb_apk"
+    sing-box version 2>/dev/null | head -n1 || true
+
+    # 安装后处理：验证独立服务能否真正运行。官方默认 config.json 是示例，
+    # 在本机可能因入站端口（默认 8080，与 LuCI/uhttpd 冲突）而启动失败。
+    sb_cfg="$(uci -q get sing-box.main.conffile 2>/dev/null || echo /etc/sing-box/config.json)"
+    if [ "$(uci -q get sing-box.main.enabled 2>/dev/null || echo 0)" = "1" ]; then
+        /etc/init.d/sing-box restart >/dev/null 2>&1 || true
+        sleep 1
+        if pgrep -f "sing-box run -c $sb_cfg" >/dev/null 2>&1; then
+            log "独立 sing-box 已启用并正常运行。"
+        else
+            log "当前配置无法启动（常见：入站端口被占用，如默认 8080 与 LuCI 冲突）。"
+            log "已将独立服务保持为禁用，避免反复重启；不影响 HomeProxy。"
+            uci set sing-box.main.enabled=0
+            uci commit sing-box
+            /etc/init.d/sing-box disable >/dev/null 2>&1 || true
+        fi
+    else
+        log "独立 sing-box 服务当前未启用。"
+    fi
+    log "配置文件：$sb_cfg；写好后执行以下命令启用："
+    log "  uci set sing-box.main.enabled=1 && /etc/init.d/sing-box enable && /etc/init.d/sing-box start"
+    log "sing-box 处理完成。"
+}
+
+do_singbox_uninstall() {
+    # HomeProxy 硬依赖 sing-box，apk 会阻止在 HomeProxy 存在时移除该包
+    if apk info -e luci-app-homeproxy >/dev/null 2>&1; then
+        die "HomeProxy 已安装且硬依赖 sing-box，请先卸载 HomeProxy 再卸载 sing-box"
+    fi
+    log "卸载独立 sing-box（保留 /etc/sing-box 配置）"
+    apk del sing-box
+    log "sing-box 已卸载。"
+}
+
 # 内联动作的菜单容错（与 run_interactive_script 风格一致）
 run_inline() {
     if ("$@"); then
@@ -357,6 +433,7 @@ show_install_menu() {
 10. 安装 / 更新 MosDNS
 11. 安装 / 更新 daed
 12. 安装 / 更新 HomeProxy（sing-box，含中文）
+13. 安装 / 更新 sing-box（独立项，官方最新稳定版）
 0. 返回上一级
 ==========================================
 EOF_INSTALL_MENU
@@ -373,6 +450,7 @@ show_uninstall_menu() {
 6. 卸载 OpenClash
 7. 卸载 daed
 8. 卸载 HomeProxy（保留配置）
+9. 卸载 sing-box（独立项，保留配置）
 0. 返回上一级
 ==========================================
 EOF_UNINSTALL_MENU
@@ -451,7 +529,7 @@ run_action() {
             download_and_run install.sh --plugin-only
             ;;
         openclash-core-only)
-            download_and_run install.sh
+            download_and_run install.sh --core-only
             ;;
         openclash-meta-core)
             download_and_run install.sh --core-only --meta-core --skip-pkg-update
@@ -480,6 +558,9 @@ run_action() {
         homeproxy)
             do_homeproxy_install
             ;;
+        sing-box)
+            do_singbox_install
+            ;;
         uninstall-passwall)
             download_and_run uninstall.sh passwall --delete-config
             ;;
@@ -504,6 +585,9 @@ run_action() {
         uninstall-homeproxy)
             do_homeproxy_uninstall
             ;;
+        uninstall-sing-box)
+            do_singbox_uninstall
+            ;;
         0)
             log "已退出"
             exit 0
@@ -526,31 +610,31 @@ run_check_update_menu() {
                 ;;
             2)
                 run_interactive_script check-updates.sh --openclash
-                ;;
+            ;;
             3)
                 run_interactive_script check-updates.sh --passwall
-                ;;
+            ;;
             4)
                 run_interactive_script check-updates.sh --passwall2
-                ;;
+            ;;
             5)
                 run_interactive_script check-updates.sh --nikki
-                ;;
+            ;;
             6)
                 run_interactive_script check-updates.sh --smartdns
-                ;;
+            ;;
             7)
                 run_interactive_script check-updates.sh --mosdns
-                ;;
+            ;;
             8)
                 run_interactive_script check-updates.sh --daed
-                ;;
+            ;;
             0)
                 return 0
-                ;;
+            ;;
             *)
                 printf '%s\n' '[WARN] 无效选项，请重新输入'
-                ;;
+            ;;
         esac
         printf '\n按回车键返回检查插件更新菜单...' >/dev/tty
         read_from_tty _subdummy
@@ -561,51 +645,54 @@ run_check_update_menu() {
 run_install_menu() {
     while true; do
         show_install_menu
-        printf '请输入选项 [0-12]: ' >/dev/tty
+        printf '请输入选项 [0-13]: ' >/dev/tty
         read_from_tty subchoice
         case "$subchoice" in
             1)
                 run_interactive_script install.sh
-                ;;
+            ;;
             2)
                 run_interactive_script install.sh --plugin-only
-                ;;
+            ;;
             3)
                 run_interactive_script install.sh --core-only
-                ;;
+            ;;
             4)
                 run_interactive_script install.sh --core-only --meta-core --skip-pkg-update
-                ;;
+            ;;
             5)
                 run_interactive_script install.sh --core-only --smart-core --skip-pkg-update
-                ;;
+            ;;
             6)
                 run_interactive_script passwall.sh
-                ;;
+            ;;
             7)
                 run_interactive_script passwall2.sh
-                ;;
+            ;;
             8)
                 run_interactive_script nikki.sh
-                ;;
+            ;;
             9)
                 run_interactive_script smartdns.sh
-                ;;
+            ;;
             10)
                 run_interactive_script mosdns.sh
-                ;;
+            ;;
             11)
                 run_interactive_script daed.sh
-                ;;
+            ;;
             12)
                 run_inline do_homeproxy_install
-                ;;
+            ;;
+            13)
+                run_inline do_singbox_install
+            ;;
             0)
                 return 0
-                ;;
+            ;;
             *)
                 printf '%s\n' '[WARN] 无效选项，请重新输入'
-                ;;
+            ;;
         esac
         printf '\n按回车键返回安装插件菜单...' >/dev/tty
         read_from_tty _subdummy
@@ -616,39 +703,42 @@ run_install_menu() {
 run_uninstall_menu() {
     while true; do
         show_uninstall_menu
-        printf '请输入选项 [0-8]: ' >/dev/tty
+        printf '请输入选项 [0-9]: ' >/dev/tty
         read_from_tty subchoice
         case "$subchoice" in
             1)
                 run_interactive_script uninstall.sh passwall --delete-config
-                ;;
+            ;;
             2)
                 run_interactive_script uninstall.sh passwall2 --delete-config
-                ;;
+            ;;
             3)
                 run_interactive_script uninstall.sh nikki --delete-config
-                ;;
+            ;;
             4)
                 run_interactive_script uninstall.sh smartdns --delete-config
-                ;;
+            ;;
             5)
                 run_interactive_script uninstall.sh mosdns --delete-config
-                ;;
+            ;;
             6)
                 run_interactive_script uninstall.sh openclash --delete-config
-                ;;
+            ;;
             7)
                 run_interactive_script uninstall.sh daed --delete-config
-                ;;
+            ;;
             8)
                 run_inline do_homeproxy_uninstall
-                ;;
+            ;;
+            9)
+                run_inline do_singbox_uninstall
+            ;;
             0)
                 return 0
-                ;;
+            ;;
             *)
                 printf '%s\n' '[WARN] 无效选项，请重新输入'
-                ;;
+            ;;
         esac
         printf '\n按回车键返回卸载插件菜单...' >/dev/tty
         read_from_tty _subdummy
