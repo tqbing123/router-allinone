@@ -1,0 +1,23 @@
+name: restore-menu
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  restore:
+    if: github.event.head_commit.message == 'add restore workflow'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: restore original menu.sh
+        run: |
+          set -e
+          curl -fsSL "https://raw.githubusercontent.com/tqbing123/router-allinone/e2567c06d9aa8ff8df4a36fcdaaca15e55cdf14a/slobys/menu.sh" -o slobys/menu.sh
+          wc -c slobys/menu.sh
+          git config user.name "tqbing123"
+          git config user.email "151660675+tqbing123@users.noreply.github.com"
+          git add slobys/menu.sh
+          git commit -m "revert: restore original slobys/menu.sh (31778B)"
+          git push
+          wc -c slobys/menu.sh
